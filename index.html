@@ -86,6 +86,11 @@
         margin-bottom: 10px;
       }
 
+      .tw-word {
+        display: inline-block;
+        white-space: nowrap;
+      }
+
       .char-hidden {
         display: inline-block;
         opacity: 0;
@@ -137,8 +142,9 @@
         }
 
         #wish-text {
-          font-size: 32px;
-          letter-spacing: 4px;
+          font-size: clamp(22px, 7vw, 32px);
+          letter-spacing: 3px;
+          padding: 0 16px;
           white-space: normal;
           text-align: center;
         }
@@ -409,6 +415,47 @@
         }
       }
 
+      /* Điện thoại xoay ngang: màn hình thấp, thu nhỏ chữ và nút để không che cây */
+      @media (max-height: 500px) {
+        h1 {
+          font-size: 34px;
+        }
+
+        .title-group {
+          margin-top: 4px;
+        }
+
+        .subtitle {
+          font-size: 10px;
+          margin-top: 2px;
+        }
+
+        .music-container {
+          top: 10px;
+          right: 12px;
+          gap: 6px;
+        }
+
+        .music-container .glass-btn {
+          padding: 6px 10px;
+        }
+
+        .controls-container {
+          bottom: 10px;
+          right: 12px;
+          gap: 6px;
+          scale: 0.75;
+          transform-origin: bottom right;
+        }
+
+        #wish-text {
+          font-size: 28px;
+          letter-spacing: 3px;
+          white-space: normal;
+          text-align: center;
+        }
+      }
+
       /* ===== Settings ===== */
       #settings-panel {
         position: fixed;
@@ -673,7 +720,10 @@
 
       const NICK_JUDY_IMAGE = "./assets/nick.png";
 
-      const isMobile = window.innerWidth < 768;
+      // Điện thoại: màn hình nhỏ hoặc màn hình cảm ứng (kể cả khi xoay ngang)
+      const isMobile =
+        Math.min(window.innerWidth, window.innerHeight) < 768 ||
+        window.matchMedia("(pointer: coarse)").matches;
       const CONFIG = {
         colors: {
           champagneGold: 0xffd966,
@@ -698,6 +748,31 @@
         },
         camera: { z: 50 },
       };
+
+      // Bố cục theo tỉ lệ màn hình. Màn hình ngang (máy tính) giữ nguyên như cũ:
+      // camera ở z = 50, lễ hội đẩy cây sang x = 22. Màn hình dọc (điện thoại)
+      // lùi camera ra để cây vừa khung, và chỉ đẩy cây sang vừa mép màn hình.
+      const LAYOUT = {
+        treeZ: CONFIG.camera.z,
+        festiveZ: CONFIG.camera.z,
+        festiveX: 22,
+        TREE_HALF_WIDTH: 13, // nửa bề ngang tối thiểu phải thấy khi cây đứng
+        FESTIVE_HALF_WIDTH: 19, // ... và khi ở lễ hội / đoạn kết
+      };
+
+      function computeLayout() {
+        const aspect = window.innerWidth / window.innerHeight;
+        const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const zFor = (halfWidth) => halfWidth / (tanHalf * aspect);
+        LAYOUT.treeZ = Math.max(CONFIG.camera.z, zFor(LAYOUT.TREE_HALF_WIDTH));
+        LAYOUT.festiveZ = Math.max(
+          CONFIG.camera.z,
+          zFor(LAYOUT.FESTIVE_HALF_WIDTH)
+        );
+        const visibleHalfWidth = tanHalf * aspect * LAYOUT.festiveZ;
+        // 14: đủ xa để cây không đè lên mô hình 3D ở giữa
+        LAYOUT.festiveX = Math.min(22, Math.max(14, visibleHalfWidth * 0.86));
+      }
 
       const STATE = {
         mode: "TREE",
@@ -1288,7 +1363,8 @@
           0.1,
           1000
         );
-        camera.position.set(0, 2, CONFIG.camera.z);
+        computeLayout();
+        camera.position.set(0, 2, LAYOUT.treeZ);
 
         renderer = new THREE.WebGLRenderer({
           antialias: true,
@@ -1447,7 +1523,7 @@
         const velocities = [];
 
         const origin = new THREE.Vector3(
-          (Math.random() - 0.5) * 50 + 22,
+          (Math.random() - 0.5) * 50 + LAYOUT.festiveX,
           (Math.random() - 0.5) * 40 + 15,
           (Math.random() - 0.5) * 50
         );
@@ -1941,7 +2017,7 @@
             } else target.copy(this.posScatter);
           } else target.copy(this.posTree);
 
-          if (mode === "FESTIVE") target.x += 22;
+          if (mode === "FESTIVE") target.x += LAYOUT.festiveX;
 
           const lerpSpeed =
             mode === "FOCUS" && this.mesh === focusTargetMesh ? 5.0 : 2.0;
@@ -2423,7 +2499,7 @@
         });
       }
 
-      function randomPointInCone(xShift = 22) {
+      function randomPointInCone(xShift = LAYOUT.festiveX) {
         const h = CONFIG.particles.treeHeight;
         const halfH = h / 2;
         const t = Math.random();
@@ -2434,7 +2510,7 @@
         return new THREE.Vector3(xShift + Math.cos(a) * r, y, Math.sin(a) * r);
       }
 
-      function sampleStartFromTree(xShift = 22) {
+      function sampleStartFromTree(xShift = LAYOUT.festiveX) {
         try {
           if (foliageSystem?.geometry?.attributes?.aTreePos) {
             const arr = foliageSystem.geometry.attributes.aTreePos.array;
@@ -2483,7 +2559,7 @@
           const targetHeight = isMobile ? 26 : 34;
           const aspect = width / height;
           const targetWidth = targetHeight * aspect;
-          const xShiftStart = 22;
+          const xShiftStart = LAYOUT.festiveX;
           const xShiftTarget = 0;
           const zBack = -12;
 
@@ -2574,6 +2650,7 @@
         window.addEventListener("resize", () => {
           camera.aspect = window.innerWidth / window.innerHeight;
           camera.updateProjectionMatrix();
+          computeLayout();
           renderer.setSize(window.innerWidth, window.innerHeight);
           composer.setSize(window.innerWidth, window.innerHeight);
 
@@ -2680,8 +2757,10 @@
           if (navigator.mediaDevices?.getUserMedia) {
             const stream = await navigator.mediaDevices.getUserMedia({
               video: {
-                width: { ideal: 1280 },
-                height: { ideal: 720 },
+                facingMode: "user", // camera trước trên điện thoại
+                // điện thoại: độ phân giải thấp hơn cho nhẹ, vẫn đủ để nhận tay
+                width: { ideal: isMobile ? 640 : 1280 },
+                height: { ideal: isMobile ? 480 : 720 },
                 frameRate: { ideal: 30, max: 30 },
               },
               audio: false,
@@ -3084,12 +3163,25 @@
 
         if (!domTypewriter.prepared) {
           domTypewriter.element.innerHTML = "";
-          for (let i = 0; i < domTypewriter.text.length; i++) {
-            const char = domTypewriter.text.charAt(i);
+          // Gom ký tự của mỗi từ vào một khối, để màn hình hẹp chỉ xuống dòng giữa các từ
+          domTypewriter.chars = [];
+          let word = null;
+          for (const char of domTypewriter.text) {
             const span = document.createElement("span");
             span.textContent = char;
             span.className = "char-hidden";
-            domTypewriter.element.appendChild(span);
+            if (/\s/.test(char)) {
+              word = null;
+              domTypewriter.element.appendChild(span);
+            } else {
+              if (!word) {
+                word = document.createElement("span");
+                word.className = "tw-word";
+                domTypewriter.element.appendChild(word);
+              }
+              word.appendChild(span);
+            }
+            domTypewriter.chars.push(span);
           }
           domTypewriter.prepared = true;
           domTypewriter.lastTime = Date.now();
@@ -3099,7 +3191,7 @@
         const now = Date.now();
         if (now - domTypewriter.lastTime > domTypewriter.interval) {
           domTypewriter.lastTime = now;
-          const spans = domTypewriter.element.children;
+          const spans = domTypewriter.chars || [];
 
           if (domTypewriter.index < spans.length) {
             const span = spans[domTypewriter.index];
@@ -3145,8 +3237,16 @@
 
         const isFestive = STATE.mode === "FESTIVE";
 
+        // Màn hình dọc: lùi camera ra thêm khi ở lễ hội / đoạn kết (ngang: luôn 50)
+        const targetCamZ = STATE.isFestiveLocked ? LAYOUT.festiveZ : LAYOUT.treeZ;
+        camera.position.z = THREE.MathUtils.lerp(
+          camera.position.z,
+          targetCamZ,
+          Math.min(1, 2.0 * dt)
+        );
+
         if (foliageSystem && trunkSystem) {
-          const targetX = isFestive ? 22 : 0;
+          const targetX = isFestive ? LAYOUT.festiveX : 0;
           foliageSystem.position.x = THREE.MathUtils.lerp(
             foliageSystem.position.x,
             targetX,
